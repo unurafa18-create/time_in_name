@@ -1,0 +1,54 @@
+meta = {
+    "name": "time_in_name",
+    "description": время в имени",
+    "version": "1.0.0",
+    "author": "@yuSK1Z"
+}
+
+import time
+import threading
+from org.telegram.messenger import MessagesController, UserConfig
+from org.telegram.tgnet import TLRPC
+
+def update_name():
+    while True:
+        try:
+            # Получаем текущее время в нужном формате
+            current_time = time.strftime("[%H:%M]")
+            
+            # ХУЙ ПИЗДА СУКА
+            base_name = "yuSK1Z" 
+            new_first_name = f"{base_name} {current_time}"
+            
+            # Получаем текущего пользователя
+            current_account = UserConfig.selectedAccount
+            user = MessagesController.getInstance(current_account).getUser(
+                UserConfig.getInstance(current_account).getClientUserId()
+            )
+            
+            if user:
+                # Проверяем, изменилось ли время, чтобы лишний раз не дергать сервер Telegram
+                if user.first_name != new_first_name:
+                    # Создаем запрос на обновление имени (TLRPC.updateProfile)
+                    req = TLRPC.TL_account_updateProfile()
+                    req.first_name = new_first_name
+                    # Если нужно, можно обновлять и фамилию: req.last_name = "Ваша Фамилия"
+                    
+                    # Отправляем запрос через RPC-клиент exteraGram/Telegram
+                    from org.telegram.tgnet import ConnectionsManager
+                    ConnectionsManager.getInstance(current_account).sendRequest(req, lambda response, error: None)
+        
+        except Exception as e:
+            print(f"Ошибка обновления никнейма: {e}")
+        
+        # Обновляем раз в 60 секунд (чтобы не превысить лимиты API Telegram)
+        time.sleep(60)
+
+def main():
+    # Запускаем фоновый поток, чтобы не вешать интерфейс приложения
+    thread = threading.Thread(target=update_name)
+    thread.daemon = True
+    thread.start()
+    print("Плагин TimeInName успешно запущен!")
+
+main()
