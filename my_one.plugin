@@ -1,0 +1,111 @@
+import threading
+from datetime import datetime, timedelta, timezone
+from base_plugin import BasePlugin
+from org.telegram.tgnet import TLRPC, ConnectionsManager
+from org.telegram.messenger import UserConfig
+
+__id__ = "time_in_lastname"
+__name__ = "Время в фамилии"
+__version__ = "1.0.0"
+__author__ = "@yuSK1Z"
+
+class TimeInLastnamePlugin(BasePlugin):
+    
+    def on_plugin_load(self):
+        self.running = True
+        self.enabled = self.get_setting("enabled", True)
+        self.offset_hours = self.get_setting("timezone_offset", 0)
+        if self.enabled:
+            self.update_loop()
+
+    def on_plugin_unload(self):
+        self.running = False
+
+    def update_loop(self):
+        if not self.running or not self.enabled:
+            return
+            
+        try:
+            utc_now = datetime.now(timezone.utc)
+            local_time = utc_now + timedelta(hours=self.offset_hours)
+            time_str = local_time.strftime("%H:%M") # С секундами Telegram может забанить за частые запросы (FloodWait)
+            
+            current_account = UserConfig.selectedAccount
+            current_user = UserConfig.getInstance(current_account).getCurrentUser()
+            
+            if current_user:
+                req = TLRPC.TL_account_updateProfile()
+                req.first_name = current_user.first_name if current_user.first_name else ""
+                req.last_name = f"🕐 {time_str}"
+                
+                ConnectionsManager.getInstance(current_account).sendRequest(req, lambda response, error: None)
+        except Exception as e:
+            print(f"Ошибка обновления времени: {e}")
+
+        threading.Timer(60, self.update_loop).start()
+
+    def get_preference_screen(self):
+        screen = PreferenceScreen(self.getContext())
+        screen.setTitle("Настройки времени в фамилии")
+
+        switch = SwitchPreference(self.getContext())
+        switch.setTitle("Включить плагин")
+        switch.setSummary("Обновлять фамилию каждую минуту")
+        switch.setChecked(self.enabled)
+        switch.setOnPreferenceChangeListener(lambda pref, new_value: self._on_enabled_changed(new_value))
+        screen.addPreference(switch)
+
+        edit = EditTextPreference(self.getContext())
+        edit.setTitle("Часовой пояс (UTC)")
+        edit.setSummary("Введите число от -12 до +14 (например, +4)")
+        edit.setText(str(self.offset_hours))
+        edit.setOnPreferenceChangeListener(lambda pref, new_value: self._on_timezone_changed(new_value))
+        screen.addPreference(edit)
+
+        test_btn = Preference(self.getContext())
+        test_btn.setTitle("🔄 Обновить фамилию сейчас")
+        test_btn.setSummary("Принудительно обновить время в фамилии")
+        test_btn.setOnPreferenceClickListener(lambda pref: self._force_update())
+        screen.addPreference(test_btn)
+
+        return screen
+
+    def _on_enabled_changed(self, new_value):
+        self.enabled = new_value
+        self.set_setting("enabled", new_value)
+        if new_value:
+            self.update_loop()
+        return True
+
+    def _on_timezone_changed(self, new_value):
+        try:
+            val = int(new_value)
+            if -12 <= val <= 14:
+                self.offset_hours = val
+                self.set_setting("timezone_offset", val)
+                return True
+            else:
+                return False
+        except:
+            return False
+
+    def _force_update(self):
+        if self.enabled:
+            utc_now = datetime.now(timezone.utc)
+            local_time = utc_now + timedelta(hours=self.offset_hours)
+            time_str = local_time.strftime("%H:%M")
+            
+            current_account = UserConfig.selectedAccount
+            current_user = UserConfig.getInstance(current_account).getCurrentUser()
+            if current_user:
+                req = TLRPC.TL_account_updateProfile()
+                req.first_name = current_user.first_name if current_user.first_name else ""
+                req.last_name = f"🕐 {time_str}"
+                ConnectionsManager.getInstance(current_account).sendRequest(req, lambda response, error: None)
+            
+            from android.widget import Toast
+            Toast.makeText(self.getContext(), f"Обновлено: {time_str}", Toast.LENGTH_SHORT).show()
+        else:
+            from android.widget import Toast
+            Toast.makeText(self.getContext(), "Плагин выключен. Включите его в настройках.", Toast.LENGTH_SHORT).show()
+        return True
